@@ -1,0 +1,17 @@
+
+name: Test GitHub Actions
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check GitHub runner
+        run: |
+          echo "GitHub Actions is working"
+          go version
+          uname -a
