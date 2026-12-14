@@ -1,4 +1,7 @@
 import json,sys,pathlib
+def failure(kind,value,tb):
+ print(json.dumps(dict(passed=False,error=kind.__name__,reason=str(value)[:180])))
+sys.excepthook=failure
 root=pathlib.Path(sys.argv[1])
 block=[]
 def load(name):

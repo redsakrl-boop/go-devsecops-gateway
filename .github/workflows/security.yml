@@ -57,9 +57,11 @@ jobs:
         if: ${{ !cancelled() && hashFiles('go.mod') != '' }}
         timeout-minutes: 22
         run: |
-          mkdir sca
+          mkdir sca sca-out
+          sudo chown 1000:1000 sca-out
           cp go.mod go.sum sca/
-          docker run --rm -v "$PWD/sca:/src:ro" -v "$PWD/reports:/report" owasp/dependency-check:13.1.0 --project gateway --scan /src --enableExperimental --format JSON --out /report
+          docker run --rm -v "$PWD/sca:/src:ro" -v "$PWD/sca-out:/report" owasp/dependency-check:13.1.0 --nvdDatafeed "https://nvd.nist.gov/feeds/json/cve/2.0/nvdcve-2.0-{0}.json.gz" --project gateway --scan /src --enableExperimental --format JSON --out /report
+          cp sca-out/dependency-check-report.json reports/
       - name: Quality Gate
         if: always()
         run: |
