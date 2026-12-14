@@ -1,0 +1,59 @@
+name: Controlled fixtures
+on:
+  push:
+    branches: [lab-validation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Prepare offline-only inputs
+        run: |
+          mkdir -p reports fixtures/sca/sample
+          cp fixtures/sast/weak.go.txt fixtures/sast/weak.go
+          cp fixtures/sca/go.mod.txt fixtures/sca/sample/go.mod
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: go
+          build-mode: manual
+          queries: security-extended
+      - run: go build ./fixtures/sast
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          output: reports/sast
+          upload: never
+      - name: Compare controlled configurations and images without deploying them
+        run: |
+          set -euo pipefail
+          scan() { docker run --rm -v "$PWD:/src:ro" -v lab-trivy:/root/.cache/ aquasec/trivy:0.77.0 "$@"; }
+          scan config -f json /src/fixtures/iac > reports/iac.json
+          scan config -f json /src/infra/app > reports/fixed.json
+          docker build -t lab/fixture:test fixtures/image
+          docker save lab/fixture:test -o old.tar
+          scan image --scanners vuln -f json --input /src/old.tar > reports/old.json
+          scripts/build
+          docker save lab/gateway:local -o good.tar
+          scan image --scanners vuln -f json --input /src/good.tar > reports/image.json
+          scan fs --scanners vuln -f json /src/fixtures/sca/sample > reports/sca-extra.json
+          scan fs --scanners vuln -f json --skip-dirs /src/fixtures /src > reports/sca-current.json
+          if python3 scripts/gate.py reports --trivy-only > reports/reject.json; then exit 1; fi
+          jq -e '.blocked | index("KSV-0017") != null' reports/reject.json
+          mv reports/iac.json reports/unsafe.json
+          cp reports/fixed.json reports/iac.json
+          python3 scripts/gate.py reports --trivy-only > reports/accept.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: isolated-results
+          path: reports/
+          retention-days: 7
