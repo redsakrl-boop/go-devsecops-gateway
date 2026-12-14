@@ -10,5 +10,7 @@ installer=$(mktemp)
 trap 'rm -f "$installer"' EXIT
 curl -fsSL https://get.k3s.io -o "$installer"
 echo "c2a2643dd7c259121a876d16538844c60928de3d38ae98f22f7b95a7ffcfab9d  $installer"|sha256sum -c
-sudo env INSTALL_K3S_VERSION='v1.37.3+k3s1' sh "$installer" server --bind-address=127.0.0.1 --disable=traefik --disable=servicelb --disable=metrics-server --secrets-encryption --write-kubeconfig-mode=600
+node_ip=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1);exit}}')
+[[ $node_ip =~ ^10[.] ]] || { echo "Verify private NAT address"; exit 1; }
+sudo env INSTALL_K3S_VERSION='v1.37.3+k3s1' sh "$installer" server --bind-address="$node_ip" --disable=traefik --disable=servicelb --disable=metrics-server --secrets-encryption --write-kubeconfig-mode=600
 sudo k3s kubectl get nodes
