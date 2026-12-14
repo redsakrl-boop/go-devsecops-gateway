@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+free -h; df -h .; cat /proc/pressure/{memory,io}
+if command -v k3s || systemctl cat k3s >/dev/null 2>&1 || sudo test -e /var/lib/rancher/k3s || sudo test -e /etc/rancher/k3s;then
+ echo "Inspect previous installation";exit 1
+fi
+sudo -v
+installer=$(mktemp)
+trap 'rm -f "$installer"' EXIT
+curl -fsSL https://get.k3s.io -o "$installer"
+echo "c2a2643dd7c259121a876d16538844c60928de3d38ae98f22f7b95a7ffcfab9d  $installer"|sha256sum -c
+sudo env INSTALL_K3S_VERSION='v1.37.3+k3s1' sh "$installer" server --bind-address=127.0.0.1 --disable=traefik --disable=servicelb --disable=metrics-server --secrets-encryption --write-kubeconfig-mode=600
+sudo k3s kubectl get nodes

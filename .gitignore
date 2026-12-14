@@ -2,3 +2,4 @@ bin/
 reports/
 .env*
 *.tar
+app.tar.sha256

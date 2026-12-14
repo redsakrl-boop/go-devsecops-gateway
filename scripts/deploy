@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tag=${1:-local}
+[[ $tag =~ ^(local|[0-9a-f]{40})$ ]]
+k(){ sudo k3s kubectl -n gateway-lab "$@"; }
+sudo -v
+sudo k3s kubectl get nodes
+sudo k3s ctr -n k8s.io images import - < "${2:-app.tar}"
+sudo k3s ctr -n k8s.io images ls -q |grep -Fx "docker.io/lab/gateway:$tag"
+sudo k3s kubectl create namespace gateway-lab --dry-run=client -o yaml|sudo k3s kubectl apply -f -
+secret=$(k get secret auth --ignore-not-found -o name)
+if [[ -z "$secret" ]];then
+ openssl rand -hex 32|tr -d '\n'|k create secret generic auth --from-file=key=/dev/stdin
+fi
+sed "s|lab/gateway:local|lab/gateway:$tag|g" infra/app/resources.yaml|sudo k3s kubectl apply -f -
+for role in catalog orders gateway;do k rollout status deployment/$role --timeout=120s;done
+k get pods,svc,networkpolicy

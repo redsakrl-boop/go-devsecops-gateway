@@ -1,0 +1,20 @@
+#!/bin/bash
+# Interactive local deployment. Never invoked by PR code.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+free -h; swapon --show; df -h .; systemctl --failed; docker ps
+cat /proc/pressure/{io,memory}
+if awk '/^full/ {split($2,a,"="); if(a[2]+0>=10) exit 1}' /proc/pressure/{io,memory}; then :;else
+ echo 'High resource pressure, retry later';exit 1
+fi
+if ! systemctl is-active --quiet k3s;then
+ if systemctl cat k3s >/dev/null 2>&1;then
+  echo 'Existing K3s detected. Inspect before restart.';exit 1
+ fi
+ scripts/bootstrap
+fi
+sudo k3s kubectl wait --for=condition=Ready node --all --timeout=180s
+sudo k3s kubectl -n kube-system rollout status deployment/coredns --timeout=180s
+sha256sum -c app.tar.sha256
+scripts/deploy local app.tar
+scripts/verify
