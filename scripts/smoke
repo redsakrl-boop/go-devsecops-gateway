@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+image=lab/gateway:${1:-local}
+net=v24-$$
+docker network create "$net"
+pids=()
+cleanup(){ for i in "${pids[@]}";do docker stop -t 10 "$i";done; docker network rm "$net"; }
+trap cleanup EXIT
+for role in catalog orders gateway; do
+ opts=()
+ if [[ $role == gateway ]];then
+ export JWT_KEY=$(openssl rand -hex 32)
+ opts=(-p 127.0.0.1:18080:8080 -e JWT_KEY)
+ fi
+ pids+=("$(docker run -d --rm --read-only --cap-drop ALL --network "$net" --network-alias "$role" -e ROLE="$role" "${opts[@]}" "$image")")
+done
+curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:18080/health
+python3 scripts/check.py
+if [[ -n ${ZAP_IMAGE:-} ]]; then
+ docker run --rm --network "$net" -v "$PWD/reports:/zap/wrk:rw" "$ZAP_IMAGE" zap-baseline.py -t http://gateway:8080/health -J zap.json -I
+fi

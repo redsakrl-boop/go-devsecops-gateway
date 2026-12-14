@@ -1,0 +1,4 @@
+#!/bin/bash
+set -eu
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o bin/app .
+docker build -t "lab/gateway:${1:-local}" .

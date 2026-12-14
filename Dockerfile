@@ -1,0 +1,6 @@
+FROM scratch
+COPY --chown=65532:65532 bin/app /app
+USER 65532:65532
+ENV ADDR=:8080
+EXPOSE 8080
+ENTRYPOINT ["/app"]
