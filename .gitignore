@@ -3,3 +3,4 @@ reports/
 .env*
 *.tar
 app.tar.sha256
+/gateway

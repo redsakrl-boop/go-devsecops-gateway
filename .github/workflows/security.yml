@@ -1,0 +1,83 @@
+name: Gateway security
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: mkdir reports
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: go
+          build-mode: manual
+      - name: Compile and test
+        run: |
+          set -o pipefail
+          go build ./...
+          go vet ./...
+          go test -v ./... | tee reports/tests.log
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          output: reports/codeql
+          upload: ${{ github.event_name == 'push' && 'always' || 'never' }}
+      - name: Trivy configuration
+        run: |
+          cp reports/codeql/go.sarif reports/
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.77.0 config --format json /src/infra/app > reports/iac.json
+      - name: Build once and scan the archive
+        run: |
+          scripts/build "$GITHUB_SHA"
+          docker save "lab/gateway:$GITHUB_SHA" -o app.tar
+          sha256sum app.tar > app.tar.sha256
+          docker run --rm -v "$PWD/app.tar:/app.tar:ro" aquasec/trivy:0.77.0 image --scanners vuln --input /app.tar --format json > reports/image.json
+      - name: Isolated HTTP and passive ZAP
+        run: |
+          mkdir zap-out
+          sudo chown 1000:1000 zap-out
+          ZAP_IMAGE=ghcr.io/zaproxy/zaproxy:stable scripts/smoke "$GITHUB_SHA"
+          cp zap-out/zap.json reports/
+      - name: Dependency-Check
+        if: ${{ !cancelled() && hashFiles('go.mod') != '' }}
+        timeout-minutes: 22
+        run: |
+          mkdir sca
+          cp go.mod go.sum sca/
+          docker run --rm -v "$PWD/sca:/src:ro" -v "$PWD/reports:/report" owasp/dependency-check:13.1.0 --project gateway --scan /src --enableExperimental --format JSON --out /report
+      - name: Quality Gate
+        if: always()
+        run: |
+          set -o pipefail
+          python3 scripts/gate.py reports | tee reports/gate.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: security-reports
+          path: reports/
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: approved-${{ github.sha }}
+          path: |
+            app.tar
+            app.tar.sha256
+          retention-days: 3
+          if-no-files-found: error
