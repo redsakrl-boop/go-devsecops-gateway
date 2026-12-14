@@ -134,6 +134,7 @@ func observe(h http.Handler) http.Handler {
 	var count, errors atomic.Uint64
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		w.Header().Set("Cache-Control", "no-store")
 		path := r.URL.EscapedPath()
 		switch path {

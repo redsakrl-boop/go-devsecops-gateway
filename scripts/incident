@@ -1,0 +1,71 @@
+#!/bin/bash
+# Single-node lab only. Never run with xtrace or against an existing shared namespace.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sudo -v
+k(){ sudo k3s kubectl "$@"; }
+lab(){ k -n incident-lab "$@"; }
+sec(){ k -n lab-security "$@"; }
+probe(){
+ local source=$1 dest=$2 ip result rc=0
+ ip=$(lab get pod "$dest" -o jsonpath='{.status.podIP}')
+ [[ -n $ip ]]
+ result=$(lab exec "$source" -- wget -T 3 -t 1 -O - "http://$ip:8080/" 2>&1) || rc=$?
+ echo "$(date -u +%FT%T.%3NZ) $source to $dest rc=$rc $result"
+ if [[ $3 == online ]];then [[ $rc == 0 && $result == *online* ]]
+ else [[ $rc != 0 && ($result == *'timed out'* || $result == *'unreachable'* || $result == *'refused'* || $result == *'Operation not permitted'*) ]]
+ fi
+}
+both(){ probe peer target "$1";probe target peer "$1"; }
+restore(){
+ sec set env deployment/responder DRY_RUN=true
+ sec rollout status deployment/responder --timeout=90s
+ lab label pod target access=online --overwrite
+ sleep 4
+ both online
+}
+case ${1:-status} in
+ install)
+  free -h;df -h .;cat /proc/pressure/{memory,io}
+  awk '/^full/ {split($2,a,"="); if(a[2]+0>=10) exit 1}' /proc/pressure/{io,memory}
+  for ns in lab-security incident-lab;do
+   existing=$(k get ns "$ns" --ignore-not-found -o name)
+   [[ -z $existing ]] || { echo "Inspect existing $existing";exit 1; }
+  done
+  chart=${CHART:-../../logs/v24/falco.tgz}
+  echo "b8a1aa984c3d513ab1639be760e6a07a9eb203d4da77a45a1512d382b6d3687d  $chart" |sha256sum -c
+  sudo k3s ctr -n k8s.io images import - <response.tar
+  k create namespace lab-security
+  key=$(openssl rand -hex 32)
+  printf '%s' "$key" |sec create secret generic receiver --from-file=key=/dev/stdin
+  printf 'X-Lab-Key:%s' "$key" |sec create secret generic sidekick-webhook --from-file=WEBHOOK_CUSTOMHEADERS=/dev/stdin --from-literal=WEBHOOK_ADDRESS=http://responder:8080/events
+  unset key
+  k apply -f infra/runtime/demo.yaml
+  sudo "$(command -v helm)" --kubeconfig /etc/rancher/k3s/k3s.yaml install falco "$chart" -n lab-security -f infra/runtime/values.yaml --wait --timeout 5m
+  lab wait --for=condition=Ready pod --all --timeout=90s
+  both online
+ ;;
+ test)
+  [[ $(sec get deployment responder -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="DRY_RUN")].value}') == true ]]
+  both online
+  since=$(date -u +%FT%TZ)
+  lab exec target -- sh -c true
+  sleep 10
+  sec logs deployment/responder --since-time="$since" |grep 'dry-run target'
+  both online
+  trap 'restore' EXIT
+  sec set env deployment/responder DRY_RUN=false
+  sec rollout status deployment/responder --timeout=90s
+  sleep 5
+  date -u +%FT%T.%3NZ
+  lab exec target -- sh -c true
+  lab wait --for=jsonpath='{.metadata.labels.access}'=isolated pod/target --timeout=40s
+  date -u +%FT%T.%3NZ
+  sec logs deployment/responder --tail=10
+  sleep 3
+  both isolated
+ ;;
+ restore) restore ;;
+ status) sec get pods,svc;lab get pods --show-labels;lab get networkpolicy;sec logs deployment/responder --tail=10 ;;
+ *) exit 2 ;;
+esac

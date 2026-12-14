@@ -17,5 +17,5 @@ done
 curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:18080/health
 python3 scripts/check.py
 if [[ -n ${ZAP_IMAGE:-} ]]; then
- docker run --rm --network "$net" -v "$PWD/zap-out:/zap/wrk:rw" "$ZAP_IMAGE" zap-baseline.py -t http://gateway:8080/health -J zap.json -I
+ docker run --rm --network "$net" -v "$PWD/zap-out:/zap/wrk:rw" "$ZAP_IMAGE" zap-baseline.py -t http://gateway:8080/health -J zap.json -x zap.xml -I
 fi

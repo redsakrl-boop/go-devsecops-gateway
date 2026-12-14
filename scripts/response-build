@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin"
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$tmp/bin/app" ./cmd/responder
+docker build -t lab/responder:v1 -f Dockerfile "$tmp"
+docker save lab/responder:v1 busybox:1.37.0 -o response.tar

@@ -105,3 +105,11 @@ func TestReset(t *testing.T) {
 		t.Fail()
 	}
 }
+
+func TestHealthHeaders(t *testing.T) {
+	w := httptest.NewRecorder()
+	observe(backend("catalog")).ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
+	if w.Code != 200 || w.Header().Get("Cross-Origin-Resource-Policy") != "same-origin" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("missing response policy")
+	}
+}

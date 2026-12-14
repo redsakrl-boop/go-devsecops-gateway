@@ -11,7 +11,7 @@ for obj in definitions.values():
         obj["type"] = ["integer", "string"]
     if "properties" in obj and "additionalProperties" not in obj:
         obj["additionalProperties"] = False
-with open("infra/app/resources.yaml") as stream:
+with open(sys.argv[2] if len(sys.argv)>2 else "infra/app/resources.yaml") as stream:
     resources = list(yaml.safe_load_all(stream))
 for item in resources:
     group, _, version = item["apiVersion"].rpartition("/")
@@ -21,4 +21,4 @@ for item in resources:
              if gvk in spec.get("x-kubernetes-group-version-kind", [])]
     Draft4Validator({"definitions": definitions, "$ref": "#/definitions/" + name}).validate(item)
     print("OK", kind, item["metadata"]["name"])
-assert len(resources) == 12
+assert len(resources) == (14 if len(sys.argv)>2 else 12)

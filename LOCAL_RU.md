@@ -51,3 +51,29 @@ sudo k3s kubectl -n gateway-lab scale deployment gateway catalog orders --replic
 scripts/verify
 ```
 Каталог fixtures предназначен только для анализа. Не применять его через kubectl и не запускать тестовые образы.
+
+## Защищенная доставка с GitHub
+
+На машине оператора используются gh и локальная авторизация sudo. Проверить права на выбранный репозиторий. На выделенной ВМ перед продолжением убедиться, что namespace gateway-lab принадлежит проекту. Команда выбирает последний завершившийся push. При ошибке workflow или несовпадении текущей вершины main скрипт отказывает в выпуске.
+```bash
+run=$(gh run list -w security.yml --event push -b main -L 1 --json databaseId --jq '.[0].databaseId')
+gh run watch "$run" --exit-status && scripts/pull-release "$run"
+```
+Скрипт извлекает только approved-<sha> из успешного Gateway security. Архив и сумма находятся в одном артефакте. Это проверка целостности при передаче, без независимой подписи. Без доверия к коду workflow и доступу на запись в main автоматическая установка недопустима. Проверка выполняется при запуске оператором. Постоянного процесса с правами root нет.
+Для получения отчетов при отказе использовать отдельный каталог. Пример команды
+```bash
+python3 scripts/collect.py "$run" ~/practice/logs/v24
+```
+Для учебных экспериментов используется Controlled fixtures. Он не загружает релиз и не запускает старый образ. Проверка зависимостей Trivy в этом задании дополнительная. Обязательный Dependency-Check выполняется в Gateway security.
+
+## Эксперимент runtime
+
+Только для выделенного стенда K3s. Установка Falco требует доступа к ядру хоста. Нужны BTF, поддержка modern eBPF, Helm, заранее загруженный busybox:1.37.0 и чарт Falco 9.2.2. Проверка хеша встроена в scripts/incident. Перед запуском проверить RAM, PSI, свободное место и отсутствие namespace lab-security и incident-lab. Не запускать одновременно с тяжелыми сканированиями.
+```bash
+curl -fsSL https://github.com/falcosecurity/charts/releases/download/falco-9.2.2/falco-9.2.2.tgz -o ../../logs/v24/falco.tgz
+scripts/response-build
+scripts/incident install
+scripts/incident status
+scripts/incident test
+```
+Контрольный процесс sh -c true запускается исключительно в incident-lab/target. Сначала проверяется журнал dry-run, затем меняется DRY_RUN и запускается второе событие. После PATCH требуются реальные отказы двух новых соединений. Сценарий возвращает режим имитации и метку online через EXIT. При прерывании проверить состояние и выполнить scripts/incident restore. Не применять манифест заново для имитации восстановления. Для временной остановки выделенного стенда сначала восстановить метку, затем остановить службу K3s по инструкции выше. Удаление namespaces и томов сценарием не предусмотрено.

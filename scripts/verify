@@ -5,13 +5,25 @@ sudo -v
 k(){ sudo k3s kubectl -n gateway-lab "$@"; }
 k get pods -o wide
 k wait --for=condition=available deployment --all --timeout=120s
-# Run port-forward under the same shell so the trap can stop only our process.
-sudo k3s kubectl -n gateway-lab port-forward --address 127.0.0.1 service/gateway 18080:8080 &
+# Require kubectl to confirm ownership of the listener before sending a signed request.
+log=$(mktemp)
+sudo k3s kubectl -n gateway-lab port-forward --address 127.0.0.1 service/gateway 18080:8080 >"$log" 2>&1 &
 pid=$!
-trap 'sudo kill -INT "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
-sleep 2
-sudo kill -0 "$pid"
-curl --fail --retry 4 --retry-connrefused http://127.0.0.1:18080/ready
-test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/catalog)" = 401
+cleanup(){
+ if kill -0 "$pid" 2>/dev/null || sudo kill -0 "$pid" 2>/dev/null;then sudo kill -TERM "$pid" 2>/dev/null || true;fi
+ wait "$pid" || true
+ cat "$log"
+ rm -f "$log"
+}
+trap cleanup EXIT
+for i in {1..30}; do
+ if grep -q '^Forwarding from 127.0.0.1:18080' "$log";then break;fi
+ sleep 0.5
+done
+grep -q '^Forwarding from 127.0.0.1:18080' "$log"
+curl --noproxy '*' --fail --retry 4 --retry-connrefused http://127.0.0.1:18080/ready
+test "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/catalog)" = 401
+echo "GET /catalog without JWT: 401"
 key=$(k get secret auth -o jsonpath='{.data.key}' | base64 -d)
+[[ -n $key ]]
 JWT_KEY="$key" python3 scripts/check.py

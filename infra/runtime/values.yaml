@@ -1,0 +1,15 @@
+driver:
+  kind: modern_ebpf
+falcosidekick:
+  enabled: true
+  replicaCount: 1
+  config:
+    existingSecret: sidekick-webhook
+customRules:
+  lab.yaml: |-
+    - rule: Lab shell
+      desc: Controlled process launch in incident-lab
+      condition: evt.type in (execve, execveat) and evt.dir=< and proc.name=sh and k8s.ns.name=incident-lab and k8s.pod.name=target
+      output: "Lab shell ns=%k8s.ns.name pod=%k8s.pod.name container=%container.id"
+      priority: WARNING
+      source: syscall

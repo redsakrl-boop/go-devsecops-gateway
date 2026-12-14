@@ -1,0 +1,173 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: incident-lab
+  labels: {pod-security.kubernetes.io/enforce: restricted}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: lab-security}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: responder, namespace: lab-security}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: target-only, namespace: incident-lab}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    resourceNames: ["target"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: responder, namespace: incident-lab}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: target-only}
+subjects:
+  - {kind: ServiceAccount, name: responder, namespace: lab-security}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: deny, namespace: incident-lab}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: online, namespace: incident-lab}
+spec:
+  podSelector: {matchLabels: {access: online}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {access: online}}
+      ports: [{port: 8080}]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {access: online}}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: only-sidekick, namespace: lab-security}
+spec:
+  podSelector: {matchLabels: {app: responder}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: falcosidekick}}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: only-falco, namespace: lab-security}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: falcosidekick}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: falco}}
+      ports: [{port: 2801}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: responder, namespace: lab-security}
+spec:
+  selector: {app: responder}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: responder, namespace: lab-security}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: responder}}
+  template:
+    metadata: {labels: {app: responder}}
+    spec:
+      serviceAccountName: responder
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: responder
+          image: lab/responder:v1
+          imagePullPolicy: Never
+          readinessProbe: {tcpSocket: {port: 8080}}
+          env:
+            - {name: DRY_RUN, value: "true"}
+            - name: WEBHOOK_KEY
+              valueFrom: {secretKeyRef: {name: receiver, key: key}}
+          resources:
+            requests: {cpu: 20m, memory: 24Mi}
+            limits: {cpu: 200m, memory: 96Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: target
+  namespace: incident-lab
+  labels: {access: online, demo: allowed}
+spec:
+  automountServiceAccountToken: false
+  volumes: [{name: public, configMap: {name: demo-page}}]
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: target
+      image: busybox:1.37.0
+      imagePullPolicy: Never
+      command: ["httpd", "-f", "-p", "8080", "-h", "/www"]
+      volumeMounts: [{name: public, mountPath: /www, readOnly: true}]
+      resources:
+        requests: {cpu: 10m, memory: 8Mi}
+        limits: {cpu: 100m, memory: 32Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: peer
+  namespace: incident-lab
+  labels: {access: online, demo: allowed}
+spec:
+  automountServiceAccountToken: false
+  volumes: [{name: public, configMap: {name: demo-page}}]
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: peer
+      image: busybox:1.37.0
+      imagePullPolicy: Never
+      command: ["httpd", "-f", "-p", "8080", "-h", "/www"]
+      volumeMounts: [{name: public, mountPath: /www, readOnly: true}]
+      resources:
+        requests: {cpu: 10m, memory: 8Mi}
+        limits: {cpu: 100m, memory: 32Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: ["ALL"]}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: demo-page, namespace: incident-lab}
+data: {index.html: online}

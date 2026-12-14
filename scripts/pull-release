@@ -1,0 +1,25 @@
+#!/bin/bash
+# Called locally only. A PR runner never receives a kubeconfig.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo=redsakrl-boop/go-devsecops-gateway
+run=${1:?provide successful push run ID}
+[[ $run =~ ^[0-9]+$ ]]
+headsha=$(gh api repos/$repo/commits/main --jq .sha)
+[[ $headsha =~ ^[0-9a-f]{40}$ ]]
+gh api "repos/$repo/actions/runs/$run" | jq -e --arg sha "$headsha" --arg repo "$repo" '
+ .event=="push" and .head_branch=="main" and .head_sha==$sha and
+ .head_repository.full_name==$repo and .path==".github/workflows/security.yml" and
+ .status=="completed" and .conclusion=="success"' >/dev/null
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+gh run download "$run" -R "$repo" -n "approved-$headsha" -D "$dir"
+(
+ cd "$dir"
+ [[ -f app.tar && ! -L app.tar && ! -L app.tar.sha256 ]]
+ [[ $(cat app.tar.sha256) =~ ^[a-f0-9]{64}"  app.tar"$ ]]
+ sha256sum -c app.tar.sha256
+ tar -xOf app.tar manifest.json | jq -e --arg tag "lab/gateway:$headsha" 'length==1 and .[0].RepoTags==[$tag]' >/dev/null
+)
+scripts/deploy "$headsha" "$dir/app.tar"
+scripts/verify
