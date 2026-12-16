@@ -1,0 +1,8 @@
+[Unit]
+Description=Poll GitHub Actions for approved releases
+[Timer]
+OnActiveSec=12s
+OnUnitInactiveSec=4min
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

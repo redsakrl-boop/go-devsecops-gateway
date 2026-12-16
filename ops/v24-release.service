@@ -1,0 +1,17 @@
+[Unit]
+Description=Verified main release for gateway-lab
+After=k3s.service network-online.target
+Requisite=k3s.service
+[Service]
+Type=oneshot
+StateDirectory=v24-release
+StateDirectoryMode=0700
+UMask=0077
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I -u /usr/local/lib/v24-release/release.py
+TimeoutStartSec=18min
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=yes
+MemoryMax=512M

@@ -52,7 +52,7 @@ jobs:
           mkdir zap-out
           sudo chown 1000:1000 zap-out
           ZAP_IMAGE=ghcr.io/zaproxy/zaproxy:stable scripts/smoke "$GITHUB_SHA"
-          cp zap-out/zap.json zap-out/zap.xml reports/
+          cp zap-out/zap.{json,xml,html} zap-out/routes.json reports/
       - name: Dependency-Check
         if: ${{ !cancelled() && hashFiles('go.mod') != '' }}
         timeout-minutes: 22

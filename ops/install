@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+sudo -v
+sudo install -d -m755 /usr/local/lib/v24-release
+sudo install -m644 release.py verify ../scripts/check.py /usr/local/lib/v24-release/
+sudo install -m644 v24-release.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now v24-release.timer
+systemctl list-timers v24-release.timer

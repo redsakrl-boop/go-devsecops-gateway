@@ -1,0 +1,10 @@
+set -eu
+k(){ /usr/local/bin/k3s kubectl -n gateway-lab "$@"; }
+ip=$(k get svc gateway -o jsonpath='{.spec.clusterIP}')
+[[ $ip =~ ^10\.43\.[0-9]+\.[0-9]+$ ]]
+export BASE="http://$ip:8080"
+echo "GET $BASE/health"
+curl --noproxy '*' -fsS --retry 5 --retry-connrefused "$BASE/health"
+key=$(k get secret auth -o jsonpath='{.data.key}' | base64 -d)
+[[ -n $key ]]
+JWT_KEY="$key" python3 -I check.py
